@@ -1,0 +1,4 @@
+services:
+  app:
+    image: busybox
+    env_file: ./grammar.env.txt
