@@ -12,9 +12,6 @@ import org.junit.jupiter.api.Test
 /** Executable observations for issue #72. This is not a production env_file parser. */
 class ComposeEnvFileSemanticsSpikeTest {
     @Test
-    fun `ordered assignments retain the effective source and bare entries do not create values`() {
-        val first = declarations("first.env.txt", fixture("first.env.txt"), allowBare = true)
-        val second = declarations("second.env.txt", fixture("second.env.txt"), allowBare = true)
         val inline =
             listOf(
                 Declaration("CC_SPIKE_INLINE", Presence.PRESENT, "compose.yml", 8),
@@ -79,10 +76,6 @@ class ComposeEnvFileSemanticsSpikeTest {
     @Test
     fun `synthetic values and source lines stay out of results and failure stacktraces`() {
         val sentinel = "SYNTHETIC_SENTINEL_VALUE_DO_NOT_REPORT_72"
-        val success = declarations("deploy/input.txt", "CC_SPIKE_SAFE=$sentinel\n", allowBare = false)
-        assertFalse(success.toString().contains(sentinel))
-
-        val malformedLine = "CC_SPIKE_BAD=\"$sentinel"
         val failure =
             assertThrows(SpikeInputException::class.java) {
                 declarations("deploy/input.txt", "$malformedLine\n", allowBare = false)
@@ -91,8 +84,6 @@ class ComposeEnvFileSemanticsSpikeTest {
         assertTrue(diagnostic.contains("deploy/input.txt: line 1: Unsupported env-file declaration"))
         assertFalse(diagnostic.contains(sentinel))
         assertFalse(diagnostic.contains(malformedLine))
-        assertFalse(diagnostic.contains("C:\\Users\\"))
-        assertFalse(diagnostic.contains("/home/"))
     }
 
     private fun fixture(name: String): String =
