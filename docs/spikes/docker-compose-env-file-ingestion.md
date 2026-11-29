@@ -1,11 +1,6 @@
 # Docker Compose `env_file` ingestion spike (#72)
 
 Status: design proposal for review, **not implemented**. Baseline: `main` at
-`efb6e54a83207a854dcf1dfe1fb24d5007eb97ab` (29 November 2026). The published
-v0.1.0 accepts `.env.example` and Compose `services.<name>.environment`; `composeServices`
-is present only on unreleased `main`. A selected service with `env_file` still fails.
-No product parser, DSL, output contract, or `.env.example` grammar changes in this PR.
-The current `env_file` rejection and user-facing unsupported-input documentation stay in force.
 
 ## Evidence and reproducibility
 
@@ -16,8 +11,6 @@ The current `env_file` rejection and user-facing unsupported-input documentation
 - The offline [semantic spike test](../../config-contract-deployment/src/test/kotlin/io/github/inryeokoffice/configcontract/deployment/compose/ComposeEnvFileSemanticsSpikeTest.kt) asserts key/presence/provenance observations and the deliberately narrow candidate grammar. Its tiny parser discards values and is **test-only**; it is not a proposed production implementation.
 
 `compose.yml` loads `first.env.txt`, then `second.env.txt`, then applies inline
-`environment`. With no `CC_SPIKE_*` ambient variables, CLI JSON reported (the ordinary
-offline test does not depend on this host condition):
 
 | Key | Observed effective result | Implication |
 | --- | --- | --- |
@@ -34,9 +27,6 @@ the first file. `grammar.yml`
 resolved `:` separators, both quote forms, and `${CC_SPIKE_HOST:-fallback-synthetic}`
 to the synthetic fallback. `missing.yml` failed; Docker's own error included a
 machine-specific absolute path. The prospective plugin must not copy that diagnostic.
-The CLI was used only for observation; no container was started. Docker Desktop
-engine was unavailable, which does not affect `config`. Host-dependent lookup,
-alternate Compose versions, and `format: raw` were not experimentally validated. Normal tests must not invoke Docker.
 
 ## Baseline call path and selection boundary
 
@@ -52,7 +42,6 @@ See [task](../../config-contract-gradle-plugin/src/main/kotlin/io/github/inryeok
 [parser tests](../../config-contract-deployment/src/test/kotlin/io/github/inryeokoffice/configcontract/deployment/compose/ComposeParserTest.kt), and
 [plugin selection tests](../../config-contract-gradle-plugin/src/test/kotlin/io/github/inryeokoffice/configcontract/gradle/ConfigContractPluginFunctionalTest.kt).
 
-`SpringEnvironmentKeys.align` retains the first source for an aligned key.
 `ProvidedConfiguration` contains a key and source, without a value or unset state.
 Neither behavior implements Compose last-assignment precedence. Resolution must
 produce the final effective Compose key and provenance **before** alignment; unset
@@ -60,11 +49,6 @@ keys must be omitted at that boundary. This is limited to Compose input and must
 silently change the existing no-`env_file` behavior, including its inline bare-key
 convention. See [alignment](../../config-contract-spring/src/main/kotlin/io/github/inryeokoffice/configcontract/spring/SpringEnvironmentKeys.kt),
 [model](../../config-contract-core/src/main/kotlin/io/github/inryeokoffice/configcontract/core/ProvidedConfiguration.kt), and
-[ADR-0002](../decisions/0002-spring-discovery-through-spring-boot-apis.md).
-
-## Candidate first implementation boundary
-
-“Accept” below means the **proposed follow-up**, not current product support. A selected service currently rejects every `env_file` form. Unsupported forms
 should fail explicitly with source and line, never be silently ignored or guessed.
 
 | Construct or condition | Decision | Reason and evidence |
@@ -73,8 +57,7 @@ should fail explicitly with source and line, never be silently ignored or guesse
 | Relative path anchored to the referencing Compose file | Accept | Required by Compose spec; preserve each file's own parent when several Compose files are configured. |
 | Ordered files, repeated references and duplicate `KEY=` in a file | Accept | Resolve sequentially, last assignment wins and final source replaces earlier source. Duplicate and repeated-file fixtures should assert provenance; pinned `compose-go` confirms within-file last wins. |
 | `KEY=plain` with key `[A-Za-z_][A-Za-z0-9_]*`, value characters `[A-Za-z0-9_./:-]*`; `KEY=`; blank lines; full-line `#` comments | Accept | Small literal, host-independent subset; empty is present. The test-only grammar probe exercises the boundary. This is deliberately narrower than Compose. |
-| Inline `environment` with an explicit value, including `""` | Accept | Compose spec says inline wins. Resolve before Spring alignment; do not compare or emit values. |
-| `env_file` on an unselected service | Accept (skip) | Matches #71 selected-service body boundary; document-wide validation still applies. |
+| Inline `environment` with an explicit value, including `""` | Accept | Compose spec says inline wins. Resolve before Spring alignment; do not compare or emit values. | main
 | Long syntax `path`/`required: true` | Defer | Defined by spec, but the initial surface should remain literal scalar/list paths. Add after input and failure semantics are tested. |
 | `required: false` and a missing file | Defer | CLI skips it, but optional file appearance/disappearance must be a tracked Gradle input. Do not approximate as always absent. |
 | `format: raw` | Defer | Raw values and interpolation differ; no raw runtime probe was performed. |
@@ -90,12 +73,7 @@ This bounded grammar is intentionally separate from `DotenvParser`: the existing
 `.env.example` parser rejects duplicate keys and bare declarations, as the spike test
 demonstrates. Its contract and diagnostics remain unchanged.
 
-The Compose effective map is resolved **per selected service and Compose file** before
-conversion to `ProvidedConfiguration`. The existing union of independently configured
-Compose files and `.env.example` inputs remains a separate first-source operation;
-this proposal does not claim that it models Compose overlay merging or precedence
-between those different inputs.
-
+main
 ## Path, I/O and data-flow contract
 
 For each **selected** service in each configured Compose file, parse literal
@@ -138,19 +116,12 @@ The follow-up must preserve the current API for inputs without `env_file`.
 ## Gradle input and configuration-cache verification plan
 
 The current task declares only explicitly configured inputs. Reading a referenced
-file inside the task action without declaring it would leave that file out of Gradle
-input fingerprints. Compose-file edits are already tracked; they can change the
-reference list, but the follow-up must also update the derived input collection.
-Use a configuration-time
 `ValueSource` or equivalent tracked provider to discover **only selected** relative
 path names from Compose content, and wire the resolved regular files to a
 `@InputFiles` property with relative path sensitivity. Its returned/serialized
 value must contain paths only, never file contents or parsed values. Gradle's
 [configuration-cache requirements](https://docs.gradle.org/current/userguide/configuration_cache_requirements.html)
 describe re-evaluation of a `ValueSource` and invalidation when its result changes;
-the [configuration-cache guide](https://docs.gradle.org/current/userguide/configuration_cache.html)
-confirms that task state is serialized. This
-design still needs a TestKit proof using the checked-in Gradle 9.8.2 Wrapper.
 
 Required offline TestKit matrix for the implementation PR, each case run with
 `--configuration-cache` and synthetic temporary project files:
@@ -165,10 +136,6 @@ Required offline TestKit matrix for the implementation PR, each case run with
 | Absolute/traversal/symlink escape; unreadable/directory path | Deterministic rejection, relative diagnostic only, with `--stacktrace`. |
 | Repeat reference, multiple Compose files, same key across files | Ordered effective provenance; input declaration may deduplicate physical files. |
 
-These are **planned tests**, not results of this spike. The current plugin
-TestKit suite verifies configuration-cache reuse for explicit inputs and #71
-selection, but does not exercise dynamically discovered env-file inputs. An
-implementation PR must record the actual cache messages and task outcomes before claiming the boundary
 works. Gradle's file fingerprints and configuration-cache reuse are separate: reuse
 of the task graph does not mean a changed file may be treated as up-to-date.
 
@@ -176,9 +143,6 @@ of the task graph does not mean a changed file may be treated as up-to-date.
 
 The synthetic spike test asserts that a successful result contains only key,
 presence and source, and that malformed input diagnostics and stacktraces omit a
-distinctive value sentinel and original line. This is a boundary probe, not a
-redaction guarantee for a future Gradle task or filesystem exception. The follow-up
-must additionally test the **actual Gradle task** on success, parser failure, missing/unreadable file,
 path rejection and `--stacktrace`, asserting no values, raw lines or machine-specific
 absolute paths in stdout/stderr, reports or configuration-cache diagnostics. Use
 fabricated values only. Do not attach raw I/O/parser exceptions or serialize file
@@ -193,8 +157,6 @@ the task action would omit dynamic inputs. These are rejected for the first scop
 
 Open decisions for review: whether an even smaller value alphabet is preferable;
 whether to accept safe in-root symlinks after a portable race-resistant open strategy;
-whether inline bare keys with an env file should be rejected as proposed
-or handled through an explicit unknown state; how to track optional missing
 files if long syntax is later admitted; and whether public discovery/resolution types
 need an ADR. The pinned CLI observation does not settle behavior across Compose
 versions or host environments.
