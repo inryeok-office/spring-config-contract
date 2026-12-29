@@ -269,6 +269,18 @@ The task prints one line per finding, ordered by key, in the form `KIND key (sou
 - Malformed or unsupported input, such as invalid YAML or unsupported Docker Compose syntax, also fails the build with a message that names the offending file; messages for deployment files include the line.
 - Diagnostics for input that discovery recognizes but does not interpret are printed after the findings. They do not fail the build. For example, a nested `@ConfigurationProperties` type is skipped and reported with an `UNSUPPORTED` diagnostic.
 
+## Troubleshooting
+
+Both `MISSING` and `UNUSED` fail `configContractCheck`. The location in parentheses tells you where to start.
+
+| Task output | What to check |
+| --- | --- |
+| `MISSING` | The location points to the code or configuration that requires the key. Check the spelling and make sure the [configured deployment files](#configuration) supply it. See the [worked example](#end-to-end-example). |
+| `UNUSED` | Check the reported line in the deployment file for a typo. Confirm which service uses the key before removing it. By default, [every Compose service](#deployment-sources) contributes keys, and there is no key allowlist. |
+| `Configuration contract input` followed by `does not exist`, `must be inside` or `must resolve inside` | Correct the [configured path](#configuration). It must point to an existing file inside the root project, even after resolving symbolic links. |
+| `Deployment input could not be read` | Check the reported file and line against the [supported dotenv and Compose syntax](#deployment-sources). Look for a malformed entry or an [unsupported construct](#known-limitations-and-unsupported-inputs) such as `env_file`. |
+| `UNSUPPORTED` under `Diagnostics` | Spring discovery skipped the reported construct. This diagnostic alone does not fail the task. Review the [discovery limits](#known-limitations-and-unsupported-inputs) and verify the skipped configuration separately, even if the task passed. |
+
 ## End-to-end example
 
 This example is the [`missing-required`](../samples/missing-required) sample. The application requires `app.api-key`; deployment provides only the region.
